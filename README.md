@@ -1,16 +1,26 @@
-# flutter_flashcard
+# Flashcard Quiz App
 
-A new Flutter project.
+A Flutter quiz app that shows questions in random order, gives instant feedback, and lets you retry the ones you got wrong.
 
-## Getting Started
 
-This project is a starting point for a Flutter application.
 
-A few resources to get you started if this is your first Flutter project:
+## How it works
+- Questions load from a local data file in random order
+- Pick an answer from multiple choices and see right or wrong straight away
+- Wrong answers go into a retry stack you can return to
+- A results screen shows your correct and incorrect answers
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+## Tech
+- Flutter / Dart
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Run it locally
+```bash
+git clone https://github.com/BenasVasiliauskas/[repo-name]
+cd [repo-name]
+flutter pub get
+flutter run
+```
+
+## Possible improvements
+- Save progress between sessions with local storage
+- Add tests for the question-shuffling and scoring logic
