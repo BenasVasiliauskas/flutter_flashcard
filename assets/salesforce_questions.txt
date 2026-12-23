@@ -1,0 +1,391 @@
+Question 1
+Which state does a ViewModel need to implement infinite scroll?
+A. Only the list of items, because the page number can be derived from its size
+B. The scroll position and the number of visible items, because the list can be refetched from the server each time the user scrolls
+C. The current page number, the loaded items, an isLoading flag, an endReached flag and an error state, all kept in the ViewModel
+D. A single hasMore boolean, because the page number and loading state can be inferred from the UI
+Answer: C
+Explanation:
+In my feed the loaded items, isLoading, loadMoreFailed, endReached and a first-page status live in FeedState, and the next page number is a private nextPage in FeedViewModel.
+Keeping them in the ViewModel means they survive rotation, and the UI only reads them.
+Deriving the page from the list size breaks as soon as duplicates are dropped or a page is short.
+
+Question 2
+How should the grid decide when to load the next page?
+A. Watch the last visible index in the lazy list or grid state and load when it is within a few items of the total, so the user does not wait at the bottom
+B. Load only when the user reaches the exact last item, since that is the only point where more data is needed
+C. Trigger on every scroll pixel so the user never waits, since requests are cheap
+D. Trigger when the first item becomes visible, so the next page is preloaded before the user scrolls
+Answer: A
+Explanation:
+I read gridState.layoutInfo inside derivedStateOf and compare the last visible index with totalItemsCount minus 1 minus LOAD_MORE_THRESHOLD, which is 6 (three rows of two columns).
+derivedStateOf makes the composable recompose only when the true or false answer changes, not on every scroll frame.
+A LaunchedEffect keyed on that value then calls onLoadMore once per approach to the end. It also checks total > 0, so it does not fire on an empty grid.
+Known edge case: if a page arrives and the user is still near the end, the value stays true and nothing fires until they scroll away and back. Adding the item count as a second key to the LaunchedEffect would fix that.
+
+Question 3
+How do you prevent duplicate page requests when scroll triggers fire repeatedly?
+A. Compose guarantees each scroll event fires once, so no guard is needed
+B. Add delay(5000) before each request so repeated triggers spread out
+C. Create a new ViewModel on each scroll so only one request can be active at a time
+D. Check an isLoading flag before launching a request and ignore triggers while a load runs (keeping a reference to the active Job also works)
+Answer: D
+Explanation:
+In loadPage() the check and the isLoading = true happen in one atomic _feedState.update before launch, so two quick calls cannot both start a request.
+If the check and the set were separate steps, both calls could pass the check.
+My test holds the first request open with a CompletableDeferred gate and asserts that page 2 was requested only once.
+Removing isLoading from the guard makes that test fail with [1, 2, 2], which is how I checked that the test protects the guard.
+
+Question 4
+What should happen when loading a further page fails?
+A. Clear the list and reload from page 1, since the state is probably corrupt
+B. Keep the items already loaded, set an error state, and show a retry button that repeats the same page request
+C. Show a full-screen error and disable the list until the app is restarted
+D. Retry automatically in a loop with no delay until the request succeeds
+Answer: B
+Explanation:
+The catch block resets isLoading and sets loadMoreFailed when there is already content, or Status.Error when the first page failed. The grid shows a "Couldn't load more items" row with a Retry button that calls loadNextPage again.
+nextPage only advances after a successful response, so the retry asks for the same page. A test checks that the retry loads page 2, not page 3.
+My PR also still shows the error snackbar, so a failed page gives both a snackbar and a retry row. That was a deliberate choice: the snackbar says what went wrong and the row offers the action.
+
+Question 5
+How do you detect the last page?
+A. Stop when the first page returns no items, since every later page will be non-empty
+B. Keep requesting pages until one returns HTTP 404
+C. Use what the API provides, such as a hasMore flag, a next link or a total count; if it provides none, stop on an empty page or when a page returns fewer items than the page size, and say that this is a heuristic
+D. Compare the page number against a hard-coded 10, since the server's page count never changes
+Answer: C
+Explanation:
+This API gives no flag, so I treat an empty page as the end. It costs one extra request, but it still works if the last page is exactly full.
+Stopping when a page has fewer than 20 items saves that request but depends on the page size staying fixed. My FakeApi pages hold 3 items, so that rule would end the feed after the first page in tests.
+Either way it is a heuristic, which I would say in the PR.
+
+Question 6
+What happens to the feed on rotation, and how is the scroll position kept?
+A. The ViewModel survives rotation, so the items and page number stay there, and rememberLazyGridState (or rememberLazyListState) restores the scroll position
+B. The ViewModel is recreated on rotation, so the page must be reloaded from scratch
+C. Save the whole item list in onSaveInstanceState as a Bundle, since Bundles have no size limit
+D. Store the list in a static companion object, so it survives rotation and process death
+Answer: A
+Explanation:
+FeedViewModel keeps the state, and the grid uses rememberLazyGridState, which saves its position across configuration changes.
+Bundles have a small size limit, and a static field is lost on process death and leaks state between screens.
+Verify this yourself before the interview: rotate the feed mid-scroll on the emulator and see what happens.
+
+Question 7
+How would you implement swipe to refresh on a paginated feed?
+A. Keep the loaded pages and increment the page counter, so refresh fetches the next page
+B. Append the new first page to the end of the existing list so nothing is lost
+C. Do not cancel the refresh once it starts, so the spinner stays until the request completes
+D. Cancel any in-flight load, reset the page to 1 and endReached to false, then replace the items when the new first page arrives
+Answer: D
+Explanation:
+I did not implement this in my PR and listed it under "Not done".
+The design: a refresh() that resets nextPage and endReached, creates a new feedTime (so it would become a var), loads page 1 and replaces the content, with PullToRefreshBox as the UI.
+Edge case: my guard ignores new requests while loading, so a refresh during a load-more would do nothing unless the running job is cancelled first. A late response from the old session must not append stale items.
+Keep the old items visible until the new first page arrives, and keep them if the refresh fails.
+
+Question 8
+What is the difference between LazyColumn and LazyVerticalGrid, and what is the key parameter for?
+A. The key is the display index used for sorting, and the grid uses a native RecyclerView under the hood
+B. Both are lazy and compose only visible items; the grid arranges items in columns defined by GridCells, and a stable key gives each item an identity so Compose keeps its state and moves it correctly when the list changes
+C. LazyVerticalGrid is for tablets and LazyColumn is for phones
+D. The key must be unique across the whole app, and Compose uses it for network caching
+Answer: B
+Explanation:
+My feed uses LazyVerticalGrid with GridCells.Fixed(2) and key = itemId.
+Keys must be unique within the list: if two items share a key the grid throws, which is why loadPage drops ids that are already in the list.
+The footer spinner and retry row are extra items with their own keys ("loading" and "retry") and span = { GridItemSpan(maxLineSpan) }, so they cover both columns.
+
+Question 9
+How do you test pagination logic?
+A. Call the real API from unit tests, and skip error cases because they are rare
+B. Use Thread.sleep in the test to wait for the ViewModel to finish loading
+C. Fake the data source to return predefined pages or errors, use runTest with a test dispatcher, and cover first page, next page, last page, error with retry, and refresh resetting state
+D. Test only with Espresso, since pagination logic cannot be unit tested
+Answer: C
+Explanation:
+My FakeApi returns different items per page from the page parameter, and it can throw an exception on demand or hold a request open with a gate.
+DispatcherRule installs an UnconfinedTestDispatcher as Main, so viewModelScope coroutines run immediately.
+My tests cover appending page 2, an empty page ending the feed, a failed page keeping items and retrying the same page, duplicates being dropped, and concurrent calls making one request.
+Refresh is not implemented, so it has no test. I also broke lines on purpose (mutation checks) to confirm that each test fails when it should.
+
+Question 10
+How did you detect that an item was "seen" when its image loads with Glide?
+A. Glide fires its success callback as soon as the view is created, so report the event in onCreate
+B. Add an onGloballyPositioned callback, since the image is loaded once the layout is measured
+C. Call Glide.with(context).load(url).preload() in onCreate and treat that as seen
+D. Attach a Glide RequestListener and report the event in onResourceReady, which fires once the image has loaded
+Answer: D
+Explanation:
+FeedItemCard uses GlideImage from the Glide Compose integration, and requestBuilderTransform attaches a RequestListener.
+onResourceReady calls onImageLoaded(), which goes up through FeedScreen to FeedViewModel.onItemSeen. onLoadFailed does not count, because the brief says to count an item when its image loads.
+Both callbacks return false, so Glide still displays the image.
+The callback can fire again when a card scrolls back into view, which is why the tracker de-duplicates.
+
+Question 11
+How do you make sure each item is reported only once?
+A. Store reported items in a list and clear it when an item scrolls off screen, so it can be reported again
+B. Keep a set of reported item ids in the tracker, mark an id as reported before sending the request, and skip any id already in the set
+C. Generate a random id on each scroll, which guarantees uniqueness
+D. Store reported ids in SharedPreferences from inside the composable, so they are saved on each recomposition
+Answer: B
+Explanation:
+SeenItemsTracker keeps reportedIds and runs if (!reportedIds.add(itemId)) return before the request.
+Marking the id before the request matters: Glide can call back twice quickly, and checking after the response would let both through.
+The set lives as long as the ViewModel, because the tracker is not scoped. It is not thread-safe, but every call comes from the main thread and the add happens before any suspension, which I would state in the PR. A Mutex or a concurrent set would be needed if calls could come from several threads.
+
+Question 12
+What are the trade-offs between sending analytics events immediately and in batches?
+A. Batching reduces network calls and battery use, but events can be lost if the app is killed before the batch is sent; immediate sending is simpler and loses less data, but makes more requests
+B. Always send immediately, because batching is never allowed in analytics
+C. Android requires batching, and the OS blocks immediate network sends in the background
+D. Send each event on the main thread so order is preserved, since background threads reorder events
+Answer: A
+Explanation:
+I send one event per request, because it is the simplest design and nothing is lost if the process dies between items.
+The endpoint accepts a list, so batching is the obvious improvement: collect events for a few seconds or until a set number of items, then send one request.
+A batch needs a plan for the app being killed (persist the queue, flush when the app stops) and for failure (keep the batch, retry with backoff). I listed batching and backoff under "Not done" in the PR.
+
+Question 13
+What should happen when an analytics request fails?
+A. Show an error dialog each time analytics fails, so the user knows the data was not saved
+B. Retry on the main thread until the request succeeds, so no data is lost
+C. It must not affect the user: no error is shown, the failure is logged, and the event is retried later or dropped after a limit
+D. Show a Toast each time, so the user can report the problem to support
+Answer: C
+Explanation:
+In SeenItemsTracker the exception is caught and swallowed, and the id is removed from reportedIds, so the item is reported again the next time its image loads. That is a cheap retry without a queue.
+CancellationException is rethrown, so cancelling the coroutine still works.
+Weaknesses I would name: nothing is logged, so a serialization bug would be invisible (the 200 responses in Network Inspector are what proved it worked), and there is no backoff or limit.
+
+Question 14
+Which thread or dispatcher should the analytics request run on?
+A. Dispatchers.Main, because Retrofit only works on the main thread and would crash elsewhere
+B. A Retrofit suspend function is main-safe because it suspends instead of blocking, so launching it from viewModelScope is fine; for other blocking work use Dispatchers.IO, and inject the dispatcher so tests can replace it
+C. Dispatchers.Default, since network calls are CPU-bound
+D. GlobalScope.launch(Dispatchers.Unconfined) so it starts immediately with no context switch
+Answer: B
+Explanation:
+FeedViewModel.onItemSeen launches in viewModelScope (Main), and Retrofit performs the call off the main thread because the function is suspend, so the UI is not blocked.
+I did not inject a dispatcher into the tracker, since there is no blocking work to move. If there were, I would inject the dispatcher so tests can use a test dispatcher.
+viewModelScope also cancels the call when the ViewModel is cleared, which GlobalScope would not.
+
+Question 15
+How do you test that an item is reported only once?
+A. Use a fake analytics API that records the events it receives, call onItemSeen twice for the same item, and assert that exactly one event was recorded
+B. Test it manually by scrolling, since automated tests cannot check analytics
+C. Check Logcat manually and confirm the event prints once
+D. Assert that the tracker's list is empty after the event, since it should be cleared once reported
+Answer: A
+Explanation:
+FakeAnalyticsApi stores every event in sentEvents and can throw an exception on demand.
+The test "reports the same item only once" calls onItemSeen(1) twice and asserts that sentEvents has size 1. Removing the guard line makes it fail with 2.
+Other tests cover the timestamp in seconds (a TimeProvider returning 5000 gives timestamp 5), different items being reported separately, and a failed request being reported again later.
+I also checked the real app in Network Inspector: 200 responses, one POST per item, and nothing new when scrolling back up.
+
+Question 16
+What does Retrofit do, and how does a suspend function in a Retrofit interface work?
+A. Suspend functions in Retrofit run on the main thread and block the UI until the response arrives
+B. Retrofit is a local SQLite wrapper that caches responses on disk
+C. Retrofit turns an annotated interface into an HTTP client; a suspend function runs the request in a coroutine and returns the result or throws, without you calling enqueue
+D. A suspend function in Retrofit must be called through runBlocking, or it will not run
+Answer: C
+Explanation:
+Api has @GET("items") with a @QueryMap for page, per_page and time, and AnalyticsApi has @POST("impressions") with a @Body list of events.
+Retrofit is created once in NetworkingModule with a MoshiConverterFactory and a base URL ending in a slash, so the relative paths resolve correctly.
+A non-2xx response or a network failure surfaces as an exception, which is why both the ViewModel and the tracker wrap the call in try and catch.
+postSeenItems returns Unit, so Retrofit does not try to parse the empty response body.
+
+Question 17
+How do you handle a JSON field name like item_id in Kotlin?
+A. Use @Json(name = "item_id") with Moshi (or @SerialName in kotlinx.serialization) and keep the Kotlin property in camelCase
+B. Kotlin requires property names to match the JSON exactly, so you must rename the field on the server
+C. Kotlin allows underscores in property names, so you can name the property item_id with no annotation
+D. Use a Kotlin typealias to map item_id to itemId at compile time
+Answer: A
+Explanation:
+SeenItemEvent has @Json(name = "item_id") val itemId: Int, so the body is {"timestamp": ..., "item_id": ...}, which matches the README example.
+Without the annotation Moshi would write "itemId" and the server would not recognise it.
+This also needs Moshi to handle Kotlin classes. The 200 responses in Network Inspector confirmed that it works in this project.
+
+Question 18
+What is dependency injection, and why does Hilt help with testing?
+A. Hilt is a database library for storing dependencies
+B. Dependency injection supplies a class's dependencies from outside instead of creating them inside; Hilt generates that wiring for Android, and in tests you replace modules so fakes are injected
+C. DI means every class creates its own dependencies with new, so they stay independent
+D. Hilt is a UI testing framework that replaces Espresso
+Answer: B
+Explanation:
+FeedViewModel and SeenItemsTracker take their dependencies in the constructor and are annotated with @HiltViewModel and @Inject.
+That is why my unit tests can build them by hand with FakeApi and FakeAnalyticsApi, with no Hilt needed.
+Modules such as FeedApiModule and AnalyticsApiModule tell Hilt how to create Api and AnalyticsApi from Retrofit.
+
+Question 19
+What does @Singleton mean, and when would you avoid it?
+A. Singletons are always best for performance, so use them for everything, including user data
+B. @Singleton creates a new instance at each injection site, so it is the same as @Provides with no scope
+C. One instance exists for the lifetime of the component, usually the app; avoid it for per-screen state, per-user session data, or anything holding an Activity context, since that can leak memory or keep stale data
+D. Use @Singleton for ViewModels, since each ViewModel should exist only once in the app
+Answer: C
+Explanation:
+Retrofit is a @Singleton in NetworkingModule because it is expensive to build and has no per-screen state.
+I left SeenItemsTracker unscoped on purpose: it holds the "already reported" set, so a new tracker per ViewModel means the set lasts as long as the screen's ViewModel and survives rotation, while a singleton would never re-report an item for the whole process.
+ViewModels get their own scope from Hilt and should never be singletons.
+
+Question 20
+Why does this project host Compose screens inside Fragments, and what is the difference between an Activity and a Fragment?
+A. Compose needs Fragments, because it only works inside them
+B. A Fragment is the top-level app container, and an Activity is a view inside it
+C. Fragments are deprecated with Compose, so this project avoids them and uses only Activities
+D. An Activity is a screen container with its own lifecycle, a Fragment is a reusable piece of UI hosted inside an Activity, and Compose can run in either
+Answer: D
+Explanation:
+The starter project already had MainActivity (a FragmentActivity) replacing android.R.id.content with FeedFragment, whose ComposeView shows FeedScreen. FavoritesFragment works the same way. I did not choose this structure.
+Compose does not need Fragments. Here they are the existing navigation approach, and a Compose-only app would use one Activity with a Compose navigation graph.
+Each Fragment gets its own ViewModel through by viewModels(), so each screen has its own state.
+
+Question 21
+Which state survives rotation, and which survives process death?
+A. On rotation the Activity is recreated but the ViewModel survives; on process death everything in memory is lost, and only saved state (SavedStateHandle or onSaveInstanceState) comes back
+B. Rotation kills the process, so ViewModel data is always lost
+C. onDestroy is always called before the process is killed, so you can save data there reliably
+D. The ViewModel survives process death, so SavedStateHandle is not needed
+Answer: A
+Explanation:
+The lifecycle runs through created, started, resumed, paused, stopped and destroyed.
+In my feed, the loaded pages and page number are in FeedViewModel, so they survive rotation but would be reloaded from page 1 after process death.
+In the favorites PR the favorites live in an in-memory set, so they are lost on process death and on every app restart.
+
+Question 22
+How would you persist favorites across restarts?
+A. Room is the only option, and SharedPreferences is deprecated and cannot store strings
+B. Store favorites in a static HashSet, which Android writes to disk automatically
+C. SharedPreferences is simple key-value storage, DataStore is asynchronous and exposes data as a Flow, and Room is a SQL database for larger or relational data; for a set of favorite ids, DataStore or Room is the better fit
+D. Use SharedPreferences for everything, since Room and DataStore need a server connection
+Answer: C
+Explanation:
+This was one of my review comments: FavoritesRepositoryImpl keeps a mutableSetOf in memory, so favorites vanish when the app closes. I asked whether that is intended for this version.
+I would store the ids in DataStore (or Room if the full item should be kept offline) and expose them as a Flow that both screens observe, which also gives one source of truth.
+SharedPreferences works for a handful of values but has no built-in Flow support.
+
+Question 23
+What is the difference between collectAsStateWithLifecycle and collectAsState?
+A. They are identical; the lifecycle-aware version is just faster
+B. collectAsStateWithLifecycle stops collecting when the lifecycle drops below STARTED, which saves work and avoids updates while the screen is hidden; collectAsState keeps collecting as long as the composable is in the composition
+C. It runs collection on Dispatchers.IO automatically, so it does not block the UI
+D. It is only needed in Activities, so it has no effect in Compose screens
+Answer: B
+Explanation:
+FeedScreen uses collectAsStateWithLifecycle on the ViewModel's StateFlow, which is the recommended default on Android. The favorites screen in the Task 1 PR uses plain collectAsState.
+When the app goes to the background, lifecycle-aware collection stops, so no recompositions happen for a screen nobody can see.
+Collection still happens on the composition's dispatcher, not on IO.
+
+Question 24
+Why create a separate branch and PR for each task, and what should a PR description contain?
+A. Separate PRs make each change easier to review and roll back; a good description covers what changed, why, how it was tested, screenshots if the UI changed, and known limitations
+B. One PR for all tasks is always better, because there are fewer PRs to review
+C. Commit everything directly to main, since PRs slow down solo work
+D. A PR description should contain only the diff, since reviewers can read the code themselves
+Answer: A
+Explanation:
+I made feature/feed-pagination and features/seen-items-analytics from main, so each diff contains only that task. The brief also asked for separate PRs that are not merged.
+Both branches change FeedViewModel, FeedScreen and FeedViewModelTest, so merging both would conflict. That is fine here because neither is merged, and I noted in the Task 3 description that it is based on main.
+My descriptions say what the change does, how it works, the tests, and what I left out.
+
+Question 25
+How do you write a good commit message?
+A. Messages like "fixed stuff" are fine, since the diff shows what changed
+B. Use past tense and list file names, such as "Changed FeedViewModel.kt"
+C. Use a short imperative subject of around 50 characters, such as "Fix un-favorite toggle", and add a body explaining why when it is not obvious
+D. Put every change from the session in one long commit message, so the history stays clean
+Answer: C
+Explanation:
+My commits follow that pattern, for example "Make FakeApi page-aware".
+Small commits that each leave the tests green make the history readable and let a reviewer follow the order I worked in: tests first, then the implementation.
+I staged files by explicit path, so Android Studio's .idea changes never got committed.
+
+Question 26
+How do you resolve a merge conflict?
+A. Always accept your version with git checkout --theirs without looking at the conflict
+B. Delete the conflicting file and recreate it from memory
+C. Run git reset --hard to keep only the remote version, without checking what it changed
+D. Git marks the conflicting regions; decide which code to keep or combine, remove the markers, run the tests, then stage and commit
+Answer: D
+Explanation:
+Git inserts markers (<<<<<<<, =======, >>>>>>>) around the parts that differ. I choose or combine the changes, delete the markers, build, run the tests, git add the file and commit.
+My Task 2 and Task 3 branches both edit FeedViewModel, FeedScreen and FeedViewModelTest, so merging both into main would conflict. They are separate PRs that are not meant to be merged, so it does not matter here.
+git reset --hard throws away local work, and is dangerous without a backup branch.
+
+Question 27
+How do you explain your code, and how did you use AI tools on this assignment?
+A. The AI wrote it, and I only checked that it compiled
+B. Walk through a file in layers (what it does, why it is structured that way, what I would change), and be honest about what the AI suggested and what I wrote, ran and verified myself
+C. Memorise the code line by line so I can recite it, without knowing why it is structured that way
+D. Say I asked the AI to write everything and did not read it, because the output looked right
+Answer: B
+Explanation:
+My honest account: I used Claude as a tutor and reviewer. It explained concepts (coroutines, StateFlow, Compose lazy grids, Glide listeners, Moshi), suggested designs and test lists, reviewed the drafts I wrote and pointed out bugs, and in places suggested corrected snippets.
+I applied the code in Android Studio, ran the tests, ran mutation checks (breaking a line to see the matching test fail), and checked the real requests in Network Inspector.
+The assignment allowed AI for concept clarification and small issues, and expects me to explain every line, so be ready to narrate FeedViewModel.loadPage and SeenItemsTracker.onItemSeen without notes.
+Adjust this to match exactly what you did, because they will ask follow-up questions.
+
+Question 28
+Why Android, and why Vinted?
+A. Vinted is a big company, so I applied to whatever was open
+B. Android had the most jobs open, so I chose it by default
+C. Give my real reasons: what draws me to native Android, and what I know about Vinted's product and engineering
+D. I applied to Vinted because it pays the most, regardless of the product
+Answer: C
+Explanation:
+Facts you can use: I built Flutter apps and enjoyed the native Android side (the permission handling for saving files, testing on emulators in Android Studio), and I want to go deeper with Kotlin and Jetpack Compose.
+From the job posting: Vinted's app has millions of users, the Academy pairs me with an experienced engineer, work goes through GitHub pull requests and code reviews, and product changes are often made through experiments.
+This assignment (reviewing code, building pagination, tracking events with tests) is close to the daily work the posting describes.
+Add anything you genuinely know or like about Vinted, for example as a user, and keep it true.
+
+Question 29
+Tell me about a hard bug and how you found it.
+A. Describe the symptom, how I narrowed it down, the cause, the fix, and what I learned
+B. I restarted the server and the problem went away, so I did not investigate further
+C. I cleared the cache and moved on without finding the cause, since the bug was intermittent
+D. I blamed the network team and said the problem was not in my code
+Answer: A
+Explanation:
+I do not have the details of your CGI bug, so write yours here. Symptom: ___. How I narrowed it down: ___. Cause: ___. Fix: ___. What I learned: ___.
+At CGI you worked on Salesforce, PL/SQL and Oracle Forms, resolving tickets and production issues, so a real production ticket there is the best source.
+A ready alternative from this assignment: un-favoriting from the feed did not remove the item. I reproduced it (favorite, tap again, open favorites), read the code, and found that isFavorite is changed before toggle runs. ItemBox is a data class, so its hash changes while the object is inside a HashSet, contains returns false, and toggle takes the add branch. The fix would be an immutable ItemBox and a set keyed by itemId. I learned to be careful with mutable fields in hashed objects.
+
+Question 30
+Tell me about working with a difficult stakeholder or an unclear requirement.
+A. I just did what the stakeholder asked, even though it was not clear what they wanted
+B. Show how I clarified the requirement, what I did when the answer was still unclear, and how it turned out
+C. I escalated to my manager straight away, without talking to the stakeholder
+D. I built it my way and presented the result as what the requirement said
+Answer: B
+Explanation:
+You gathered requirements from business stakeholders at CGI and worked with a client on your Flutter app, so pick a real case from there: what was unclear, who I asked, what I decided, and the result. Details: ___.
+A ready example from this assignment: the email said Junior iOS Engineer while the subject said Android, and the brief was missing. I asked the recruiter, who confirmed Android and told me the task was in a GitHub invite.
+Smaller examples: the README does not say what the time parameter in the feed request is for, or whether the analytics timestamp is in seconds. I took the safest reading (the example looks like seconds, one time value per feed session) and wrote the assumption in the PR.
+
+Question 31
+How do you learn something new quickly?
+A. I watched one video and then felt confident enough to build the app
+B. I copied a tutorial without understanding it, so I learned nothing from it
+C. Use a real example: how I structured the learning, what I practised, and how I checked that it worked
+D. I read the official docs once and never practised, because I understood it straight away
+Answer: C
+Explanation:
+A real example from this assignment: I came from Flutter and Dart, so I mapped what I knew (setState, widgets, async and await) onto Compose, remember and coroutines.
+I built the pagination test first with a fake API, broke lines on purpose to see the tests fail, and checked real traffic in Network Inspector. Reading the docs for LazyGridState, derivedStateOf and Glide's RequestListener filled the gaps.
+Add which courses or tutorials you actually used, such as Google's Android Basics with Compose or the Kotlin tour, and keep it to what you did.
+
+Question 32
+Tell me about a mistake and what you did about it.
+A. I have never made a mistake that really mattered
+B. Pick a real mistake, explain how I fixed it, and say what I changed afterwards
+C. I blamed the tool or the team for the mistake
+D. I hid the mistake so it would not affect my review
+Answer: B
+Explanation:
+A real example from this assignment: in my first pagination draft I put nextPage++ inside the _feedState.update lambda, and declared feedTime below an init block that already used it. update can re-run its lambda if the state changes concurrently, so a side effect there can run twice, and a property used before it is initialised is null. Both were flagged when my draft was reviewed.
+I moved nextPage++ after the update and declared feedTime above init, and now I check for side effects inside lambdas and for initialisation order.

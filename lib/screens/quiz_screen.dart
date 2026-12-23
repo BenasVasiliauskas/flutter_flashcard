@@ -5,7 +5,14 @@ import '../services/question_loader.dart';
 import 'browse_screen.dart';
 
 class QuizScreen extends StatefulWidget {
-  const QuizScreen({super.key});
+  final String title;
+  final String questionsPath;
+
+  const QuizScreen({
+    super.key,
+    required this.title,
+    required this.questionsPath,
+  });
 
   @override
   State<QuizScreen> createState() => _QuizScreenState();
@@ -22,7 +29,7 @@ class _QuizScreenState extends State<QuizScreen> {
 
   bool submitted = false;
   bool? lastAnswerCorrect;
-
+  bool loaded = false;
   int correctAnswers = 0;
   int wrongAnswers = 0;
 
@@ -33,18 +40,40 @@ class _QuizScreenState extends State<QuizScreen> {
   }
 
   Future<void> load() async {
-    questions = await QuestionLoader.load();
+    try {
+      print('QUIZ SCREEN PATH: ${widget.questionsPath}');
 
-    for (var q in questions) {
-      questionStatus[q.id] = AnswerStatus.unanswered;
+      questions = await QuestionLoader.load(widget.questionsPath);
+
+      for (var q in questions) {
+        questionStatus[q.id] = AnswerStatus.unanswered;
+      }
+
+      if (questions.isEmpty) {
+        setState(() => loaded = true);
+        return;
+      }
+
+      questions.shuffle(Random());
+
+      setState(() {
+        current = questions.first;
+        loaded = true;
+      });
+    } catch (e, stackTrace) {
+      print('QUESTION LOADING ERROR: $e');
+      print(stackTrace);
+
+      setState(() {
+        loaded = true;
+      });
+
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Loading failed: $e')));
+      }
     }
-
-    if (questions.isEmpty) return;
-
-    questions.shuffle(Random());
-    setState(() {
-      current = questions.first;
-    });
   }
 
   bool checkAnswer() {
@@ -98,7 +127,14 @@ class _QuizScreenState extends State<QuizScreen> {
   @override
   Widget build(BuildContext context) {
     if (current == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return Scaffold(
+        appBar: AppBar(title: Text(widget.title)),
+        body: Center(
+          child: loaded
+              ? Text('No questions found in ${widget.questionsPath}')
+              : const CircularProgressIndicator(),
+        ),
+      );
     }
 
     return Scaffold(

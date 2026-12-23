@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'screens/quiz_screen.dart';
+import 'screens/mode_select_screen.dart';
 
 void main() {
   runApp(const QuizApp());
@@ -13,7 +13,7 @@ class QuizApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: ThemeData(useMaterial3: true),
-      home: const QuizScreen(),
+      home: const ModeSelectScreen(),
     );
   }
 }

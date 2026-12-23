@@ -2,8 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:qa_viewer/questions.dart';
 
 class QuestionLoader {
-  static Future<List<Question>> load() async {
-    final raw = await rootBundle.loadString('assets/questions.txt');
+  static Future<List<Question>> load(String path) async {
+    final raw = await rootBundle.loadString(path);
 
     final questionRegex = RegExp(
       r'(NEW QUESTION|Question)\s+(\d+)',

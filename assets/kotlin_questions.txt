@@ -1,0 +1,319 @@
+Question 1
+What state does a ViewModel need to implement infinite scroll?
+A. Only the list of items, because the page number can be derived from its size
+B. The scroll position and the number of visible items, because the list can be refetched from the server each time the user scrolls
+C. The current page number, the loaded items, an isLoading flag, an endReached flag and an error state, all kept in the ViewModel
+D. A single hasMore boolean, because the page number and loading state can be inferred from the UI
+Answer: C
+Explanation:
+Keep the current page number, the loaded items, an isLoading flag, an endReached flag and an error state in the ViewModel. Only the items list is not enough because the page number cannot be reliably derived from its size. Do not store scroll position and visible item count instead of this state, since the list can be refetched from the server each time the user scrolls. A single hasMore boolean is also insufficient because the page number and loading state cannot be inferred from the UI.
+
+Question 2
+When should the next page be loaded during infinite scroll?
+A. Watch the last visible index in LazyListState and load when it gets within a few items of the total, so the user does not wait at the bottom
+B. Load only when the user reaches the exact last item, since that is the only point where more data is needed
+C. Trigger on every scroll pixel so the user never waits, since requests are cheap
+D. Trigger when the first item becomes visible, so the next page is preloaded before the user scrolls
+Answer: A
+Explanation:
+Watch the last visible index in LazyListState and load when it gets within a few items of the total, so the user does not wait at the bottom. Loading only at the exact last item makes the user wait. Triggering on every scroll pixel wastes requests because requests are not cheap. Triggering when the first item becomes visible preloads the next page before the user has scrolled.
+
+Question 3
+How do you prevent duplicate page requests when scroll triggers fire repeatedly?
+A. Compose guarantees each scroll event fires once, so no guard is needed
+B. Add delay(5000) before each request so repeated triggers spread out
+C. Create a new ViewModel on each scroll so only one request can be active at a time
+D. Check isLoading before launching a request and ignore triggers while a load runs, and optionally keep a reference to the active Job
+Answer: D
+Explanation:
+Check isLoading before launching a request and ignore triggers while a load runs. Keeping a reference to the active Job also works. Compose does not guarantee each scroll event fires once, so a guard is needed. Adding delay(5000) before each request only spreads repeated triggers out and does not prevent duplicates. Creating a new ViewModel on each scroll is wrong because only one request can be active at a time.
+
+Question 4
+What should happen when loading a further page fails?
+A. Clear the list and reload from page 1, since the state is probably corrupt
+B. Keep the items already loaded, set an error state, and show a retry button that repeats the same page request
+C. Show a full-screen error and disable the list until the app is restarted
+D. Retry automatically in a loop with no delay until the request succeeds
+Answer: B
+Explanation:
+Keep the items already loaded, set an error state, and show a retry button that repeats the same page request. Clearing the list and reloading from page 1 assumes the state is corrupt. A full-screen error that disables the list until restart is too disruptive. Retrying automatically in a loop with no delay can hammer the server until the request succeeds.
+
+Question 5
+How do you detect the last page of a paginated feed?
+A. Stop when the first page returns no items, since every later page will be non-empty
+B. Keep requesting pages until one returns HTTP 404
+C. Use what the API provides, such as a hasMore flag, a next link, or a total count; if it provides none, stop when a page returns fewer items than the page size and say this is a heuristic
+D. Compare the page number against a hard-coded 10, since the server's page count never changes
+Answer: C
+Explanation:
+Use what the API provides, such as a hasMore flag, a next link, or a total count. If it provides none, stop when a page returns fewer items than the page size, and say that this is a heuristic. Stopping when the first page returns no items is wrong because every later page will be non-empty. Requesting pages until one returns HTTP 404 is not a proper end signal. Comparing against a hard-coded 10 assumes the server's page count never changes.
+
+Question 6
+What happens to the feed on rotation, and how is scroll position kept?
+A. The ViewModel survives rotation, so items and page number stay there; use rememberLazyListState, which restores the scroll position
+B. The ViewModel is recreated on rotation, so the page must be reloaded from scratch
+C. Save the whole item list in onSaveInstanceState as a Bundle, since Bundles have no size limit
+D. Store the list in a static companion object, so it survives rotation and process death
+Answer: A
+Explanation:
+The ViewModel survives rotation, so items and page number stay there. Use rememberLazyListState, which restores the scroll position. The ViewModel is not recreated on rotation, so the page does not need to be reloaded from scratch. Saving the whole item list in onSaveInstanceState as a Bundle is wrong because Bundles have a size limit. Storing the list in a static companion object does not reliably survive process death.
+
+Question 7
+How would you implement swipe to refresh on a paginated feed?
+A. Keep the loaded pages and increment the page counter, so refresh fetches the next page
+B. Append the new first page to the end of the existing list so nothing is lost
+C. Do not cancel the refresh once it starts, so the spinner stays until the request completes
+D. Cancel any in-flight load, reset the page to 1 and endReached to false, then replace the items when the new first page arrives
+Answer: D
+Explanation:
+Cancel any in-flight load, reset the page to 1 and endReached to false, then replace the items when the new first page arrives. Keeping the loaded pages and incrementing the page counter would make refresh fetch the next page. Appending the new first page to the end of the existing list would duplicate or misorder items. Not cancelling the refresh once it starts keeps the spinner until the request completes and can race with other loads.
+
+Question 8
+What is the difference between LazyColumn and LazyVerticalGrid, and what is the key parameter for?
+A. The key is the display index used for sorting, and the grid uses native RecyclerView under the hood
+B. Both are lazy and compose only visible items; the grid arranges items in columns defined by GridCells, and a stable key gives each item an identity so Compose preserves its state and moves it correctly when the list changes
+C. LazyVerticalGrid is for tablets and LazyColumn is for phones
+D. The key must be unique across the whole app, and Compose uses it for network caching
+Answer: B
+Explanation:
+Both LazyColumn and LazyVerticalGrid are lazy and compose only visible items. The grid arranges items in columns defined by GridCells. A stable key gives each item an identity, so Compose preserves its state and moves it correctly when the list changes. The key is not the display index used for sorting, and the grid does not use native RecyclerView under the hood. LazyVerticalGrid is not only for tablets and LazyColumn is not only for phones. The key does not need to be unique across the whole app, and Compose does not use it for network caching.
+
+Question 9
+How do you test pagination logic?
+A. Call the real API from unit tests, and skip error cases because they are rare
+B. Use Thread.sleep in the test to wait for the ViewModel to finish loading
+C. Fake the repository to return predefined pages or errors, use runTest with a test dispatcher, and cover first page, next page, last page, error with retry, and refresh resetting state
+D. Test only with Espresso, since pagination logic cannot be unit tested
+Answer: C
+Explanation:
+Fake the repository to return predefined pages or errors. Use runTest with a test dispatcher. Cover first page, next page, last page, error with retry, and refresh resetting state. Calling the real API from unit tests is wrong, and error cases should not be skipped because they are rare. Thread.sleep should not be used to wait for the ViewModel to finish loading. Pagination logic can be unit tested, so Espresso-only testing is wrong.
+
+Question 10
+How do you detect that an item was seen when its image loads with Glide?
+A. Glide fires its success callback as soon as the view is created, so report the event in onCreate
+B. Add an onGloballyPositioned callback, since the image is loaded once the layout is measured
+C. Call Glide.with(context).load(url).preload() in onCreate and treat that as seen
+D. Glide has no Compose composable, so either wrap it in AndroidView or use a Glide RequestListener whose onResourceReady fires once the image is shown, and report the event there
+Answer: D
+Explanation:
+Glide has no Compose composable, so either wrap it in AndroidView or use a Glide RequestListener whose onResourceReady fires once the image is shown. Report the event there. Glide does not fire its success callback as soon as the view is created, so reporting in onCreate is wrong. An onGloballyPositioned callback only tells you the layout is measured, not that the image is loaded. Calling preload() in onCreate does not mean the image was seen.
+
+Question 11
+How do you make sure each item is reported only once?
+A. Store reported items in a list and clear it when an item scrolls off screen, so it can be reported again
+B. Generate a random ID on each scroll, which guarantees uniqueness
+C. Store reported IDs in SharedPreferences from inside the composable, so they are saved on each recomposition
+D. Keep a set of reported item IDs in the tracker and skip any ID already in it; scope the set to the session and make it thread-safe if more than one place updates it
+Answer: D
+Explanation:
+Keep a set of reported item IDs in the tracker and skip any ID already in it. Scope the set to the session, and make it thread-safe if more than one place updates it. Storing reported items in a list and clearing it when an item scrolls off screen would let the item be reported again. Generating a random ID on each scroll does not guarantee uniqueness. Storing reported IDs in SharedPreferences from inside the composable would save on each recomposition.
+
+Question 12
+What are the trade-offs between sending analytics events immediately and in batches?
+A. Batching reduces network calls and battery use, but events can be lost if the app is killed before the batch is sent; immediate sending is simpler and loses less data, but makes more requests
+B. Always send immediately, because batching is never allowed in analytics
+C. Android requires batching, and the OS blocks immediate network sends in the background
+D. Send each event on the main thread so order is preserved, since background threads reorder events
+Answer: A
+Explanation:
+Batching reduces network calls and battery use, but events can be lost if the app is killed before the batch is sent. Immediate sending is simpler and loses less data, but makes more requests. Batching is not never allowed, and immediate sends are not always required. Android does not block immediate network sends in the background. Sending each event on the main thread to preserve order is wrong because background threads do not reorder events in this way.
+
+Question 13
+What should happen when an analytics request fails?
+A. Show an error dialog each time analytics fails, so the user knows the data was not saved
+B. Retry on the main thread until the request succeeds, so no data is lost
+C. It should not affect the user or show an error; log it, retry with backoff or keep the event queued, and drop events after a limit
+D. Show a Toast each time, so the user can report the problem to support
+Answer: C
+Explanation:
+It should not affect the user or show an error. Log it, retry with backoff or keep the event queued, and drop events after a limit. Showing an error dialog each time analytics fails is disruptive. Retrying on the main thread until the request succeeds blocks the UI and can loop forever. Showing a Toast each time asks the user to report the problem to support, which is not appropriate.
+
+Question 14
+Which thread or dispatcher should the analytics request run on?
+A. Run it on Dispatchers.Main, because Retrofit only works on the main thread
+B. Run the network call on Dispatchers.IO and inject the dispatcher so tests can replace it; a suspend function in Retrofit suspends the coroutine without blocking the thread, so the calling coroutine's dispatcher decides where the work runs
+C. Use Dispatchers.Default, since network calls are CPU-bound
+D. Use GlobalScope.launch(Dispatchers.Unconfined) so it starts immediately with no context switch
+Answer: B
+Explanation:
+Run the network call on Dispatchers.IO, and inject the dispatcher so tests can replace it. A suspend function in Retrofit suspends the coroutine without blocking the thread, so the calling coroutine's dispatcher decides where the work runs. Retrofit does not only work on the main thread. Network calls are not CPU-bound, so Dispatchers.Default is wrong. GlobalScope.launch(Dispatchers.Unconfined) is wrong because it starts immediately with no context switch and leaks work.
+
+Question 15
+How do you test that an item is reported only once?
+A. Use a fake analytics API that counts calls; trigger seen for the same item twice, then assert the API received exactly one event
+B. Test it manually by scrolling, since automated tests cannot check analytics
+C. Check Logcat manually and confirm the event prints once
+D. Assert the tracker's list is empty after the event, since it should be cleared once reported
+Answer: A
+Explanation:
+Use a fake analytics API that counts calls. Trigger seen for the same item twice, then assert the API received exactly one event. Testing manually by scrolling is not reliable. Checking Logcat manually is not an automated test. Asserting the tracker's list is empty after the event is wrong because it should not be cleared once reported.
+
+Question 16
+What does Retrofit do, and how does a suspend function in a Retrofit interface work?
+A. Retrofit turns an annotated interface into an HTTP client; a suspend function runs the request in a coroutine and returns the result or throws, without you calling enqueue
+B. Suspend functions in Retrofit run on the main thread and block the UI until the response arrives
+C. Retrofit is a local SQLite wrapper that caches responses on disk
+D. A suspend function in Retrofit must be called through runBlocking, or it will not run
+Answer: A
+Explanation:
+Retrofit turns an annotated interface into an HTTP client. A suspend function runs the request in a coroutine and returns the result or throws, without you calling enqueue. Suspend functions in Retrofit do not run on the main thread and block the UI. Retrofit is not a local SQLite wrapper. A suspend function does not need runBlocking to run.
+
+Question 17
+How do you handle a JSON field name like item_id in Kotlin?
+A. Use @Json(name = "item_id") in Moshi, or @SerialName("item_id") in kotlinx.serialization, and keep the Kotlin property in camelCase
+B. Kotlin requires property names to match the JSON exactly, so you must rename the field on the server
+C. Kotlin allows underscores in property names, so you can name the property item_id with no annotation
+D. Use a Kotlin typealias to map item_id to itemId at compile time
+Answer: A
+Explanation:
+Use @Json(name = "item_id") in Moshi, or @SerialName("item_id") in kotlinx.serialization, and keep the Kotlin property in camelCase. Kotlin does not require property names to match the JSON exactly, so renaming the server field is wrong. Naming the property item_id with no annotation is wrong because the annotation is what maps the JSON name. A Kotlin typealias does not map JSON field names at compile time.
+
+Question 18
+What is dependency injection, and why does Hilt help with testing?
+A. Hilt is a database library for storing dependencies
+B. Dependency injection supplies a class's dependencies from outside instead of creating them inside; Hilt generates that wiring for Android, and in tests you replace modules so fakes are injected
+C. DI means every class creates its own dependencies with new, so they stay independent
+D. Hilt is a UI testing framework that replaces Espresso
+Answer: B
+Explanation:
+Dependency injection supplies a class's dependencies from outside instead of creating them inside. Hilt generates that wiring for Android. In tests you replace the modules so fakes are injected. Hilt is not a database library. DI does not mean every class creates its own dependencies with new. Hilt is not a UI testing framework that replaces Espresso.
+
+Question 19
+What does @Singleton mean, and when would you avoid it?
+A. Singletons are always best for performance, so use them for everything, including user data
+B. @Singleton creates a new instance at each injection site, so it is the same as @Provides with no scope
+C. One instance exists for the lifetime of the component, usually the app; avoid it for per-screen state, per-user session data, or anything holding an Activity context, since that can leak memory or keep stale data
+D. Use @Singleton for ViewModels, since each ViewModel should exist only once in the app
+Answer: C
+Explanation:
+One instance exists for the lifetime of the component, usually the app. Avoid it for per-screen state, per-user session data, or anything holding an Activity context, since that can leak memory or keep stale data. Singletons are not always best for performance and should not be used for everything. @Singleton does not create a new instance at each injection site. ViewModels should not be singletons because each ViewModel should exist only once in the app is wrong.
+
+Question 20
+What is the difference between an Activity and a Fragment, and why does this project use Compose in Fragments?
+A. Compose needs Fragments, because it only works inside them
+B. A Fragment is the top-level app container, and an Activity is a view inside it
+C. Fragments are deprecated with Compose, so this project avoids them and uses only Activities
+D. An Activity is a screen container with its own lifecycle, a Fragment is a reusable piece of UI hosted inside an Activity, and Compose can run in either
+Answer: D
+Explanation:
+An Activity is a screen container with its own lifecycle. A Fragment is a reusable piece of UI hosted inside an Activity. Compose can run in either. Compose does not need Fragments. A Fragment is not the top-level app container, and an Activity is not a view inside it. Fragments are not deprecated with Compose, and this project does use them rather than avoiding them.
+
+Question 21
+Which state survives rotation, and which survives process death?
+A. The lifecycle runs through created, started, resumed, paused, stopped and destroyed; on rotation the Activity is recreated but the ViewModel survives, and on process death everything in memory is lost and only saved state such as SavedStateHandle or onSaveInstanceState comes back
+B. Rotation kills the process, so ViewModel data is always lost
+C. onDestroy is always called before the process is killed, so you can save data there reliably
+D. The ViewModel survives process death, so SavedStateHandle is not needed
+Answer: A
+Explanation:
+The lifecycle runs through created, started, resumed, paused, stopped and destroyed. On rotation the Activity is recreated, but the ViewModel survives. On process death everything in memory is lost, and only saved state such as SavedStateHandle or onSaveInstanceState comes back. Rotation does not kill the process. onDestroy is not always called before the process is killed, so saving there is not reliable. The ViewModel does not survive process death, so SavedStateHandle is needed.
+
+Question 22
+How would you persist favorites across restarts?
+A. Room is the only option, and SharedPreferences is deprecated and cannot store strings
+B. Store favorites in a static HashSet, which Android writes to disk automatically
+C. SharedPreferences is simple key-value storage; DataStore is asynchronous and exposes data as a Flow; Room is a SQL database for larger or relational data; for a set of favorite IDs, DataStore or Room is the better fit
+D. Use SharedPreferences for everything, since Room and DataStore need a server connection
+Answer: C
+Explanation:
+SharedPreferences is simple key-value storage. DataStore is asynchronous and exposes data as a Flow. Room is a SQL database for larger or relational data. For a set of favorite IDs, DataStore or Room is the better fit. Room is not the only option, and SharedPreferences is not deprecated and can store strings. A static HashSet is not written to disk automatically. Room and DataStore do not need a server connection.
+
+Question 23
+What is the difference between collectAsStateWithLifecycle and collectAsState?
+A. They are identical; the lifecycle-aware version is just faster
+B. collectAsStateWithLifecycle stops collecting when the lifecycle drops below STARTED, which saves work and avoids updates while the screen is hidden; collectAsState keeps collecting as long as the composable is in the composition
+C. It runs collection on Dispatchers.IO automatically, so it does not block the UI
+D. It is only needed in Activities, so it has no effect in Compose screens
+Answer: B
+Explanation:
+collectAsStateWithLifecycle stops collecting when the lifecycle drops below STARTED, which saves work and avoids updates while the screen is hidden. collectAsState keeps collecting as long as the composable is in the composition. They are not identical. It does not run collection on Dispatchers.IO automatically. It is not only needed in Activities.
+
+Question 24
+Why create a separate branch and PR for each task, and what should a PR description contain?
+A. Separate PRs make each change easier to review and roll back; a good description covers what changed, why, how it was tested, screenshots if the UI changed, and known limitations
+B. One PR for all tasks is always better, because there are fewer PRs to review
+C. Commit everything directly to main, since PRs slow down solo work
+D. A PR description should contain only the diff, since reviewers can read the code themselves
+Answer: A
+Explanation:
+Separate PRs make each change easier to review and roll back. A good description covers what changed, why, how it was tested, screenshots if the UI changed, and known limitations. One PR for all tasks is not always better. Committing everything directly to main skips review. A PR description should not contain only the diff; reviewers need context.
+
+Question 25
+How do you write a good commit message?
+A. Messages like fixed stuff are fine, since the diff shows what changed
+B. Use past tense and list file names, such as Changed FeedViewModel.kt
+C. Use a short imperative subject of around 50 characters, such as Fix un-favorite toggle, and add a body explaining why when it is not obvious
+D. Put every change from the session in one long commit message, so the history stays clean
+Answer: C
+Explanation:
+Use a short imperative subject of around 50 characters, such as Fix un-favorite toggle. Add a body explaining why the change was needed when that is not obvious. Messages like fixed stuff are not fine even though the diff shows what changed. Past tense file-name lists are not good subjects. One long commit message for every change makes history harder to read.
+
+Question 26
+How do you resolve a merge conflict?
+A. Always accept your version with git checkout --theirs without looking at the conflict
+B. Delete the conflicting file and recreate it from memory
+C. Run git reset --hard to keep only the remote version, without checking what it changed
+D. Git marks the conflicting regions; decide which code to keep or combine, remove the markers, run the tests, then stage and commit
+Answer: D
+Explanation:
+Git marks the conflicting regions. Decide which code to keep or combine, remove the markers, run the tests, then stage and commit. Always accepting your version with git checkout --theirs without looking at the conflict is wrong. Deleting the conflicting file and recreating it from memory loses work. git reset --hard discards local changes without checking what the remote version changed.
+
+Question 27
+How do you explain your code, and how did you use AI tools on this assignment?
+A. The AI wrote it, and you only checked that it compiled
+B. Walk through one file in layers: what it does, why it is structured that way, and what you would change; be honest about what you generated and what you checked
+C. Memorise the code line by line so you can recite it, without knowing why it is structured that way
+D. Say you asked the AI to write everything and did not read it, because the output looked right
+Answer: B
+Explanation:
+Walk through one file in layers: what it does, why it is structured that way, and what you would change. Be honest about what you generated and what you checked. Saying the AI wrote it and you only checked that it compiled is not enough. Memorising line by line without understanding why it is structured that way is wrong. Saying you asked the AI to write everything and did not read it is also wrong.
+
+Question 28
+Why Android, and why Vinted?
+A. Vinted is a big company, so you applied to whatever was open
+B. You applied to Vinted because it pays the most, regardless of the product
+C. Android had the most jobs open, so you chose it by default
+D. Give your real reasons: what interests you about Android, and what you know about Vinted's product and engineering
+Answer: D
+Explanation:
+Give your real reasons: what interests you about Android, and what you know about Vinted's product and engineering. Applying just because Vinted is a big company is not a real reason. Applying because it pays the most regardless of the product is not a good reason. Choosing Android because it had the most jobs open is not a real motivation.
+
+Question 29
+Tell me about a hard bug and how you found it.
+A. Use the structure: the symptom, how you narrowed it down, the cause, the fix, and what you learned
+B. You restarted the server and the problem went away, so you did not investigate further
+C. You cleared the cache and moved on without finding the cause, since the bug was intermittent
+D. You blamed the network team and said the problem was not in your code
+Answer: A
+Explanation:
+Use the structure: the symptom, how you narrowed it down, the cause, the fix, and what you learned. Restarting the server and moving on does not investigate further. Clearing the cache and moving on without finding the cause leaves the bug unexplained. Blaming the network team without checking your code is not a good answer.
+
+Question 30
+Tell me about working with a difficult stakeholder or an unclear requirement.
+A. You just did what the stakeholder asked, even though it was not clear what they wanted
+B. Show how you clarified the requirement, what you did when the answer was not clear, and how it turned out
+C. You escalated to your manager straight away, without talking to the stakeholder
+D. You built it your way and presented the result as what the requirement said
+Answer: B
+Explanation:
+Show how you clarified the requirement, what you did when the answer was not clear, and how it turned out. Just doing what the stakeholder asked without clarity is wrong. Escalating to your manager straight away without talking to the stakeholder is wrong. Building it your way and presenting the result as the requirement is not honest.
+
+Question 31
+How do you learn something new quickly?
+A. You watched one video and then felt confident enough to build the app
+B. You copied a tutorial without understanding it, so you learned nothing from it
+C. Use a real example from your Kotlin, Flutter or Android learning, and say how you structured it, what you practised, and what you checked
+D. You read the official docs once and never practised, because you understood it straight away
+Answer: C
+Explanation:
+Use a real example from your Kotlin, Flutter or Android learning, and say how you structured it, what you practised, and what you checked. Watching one video and feeling confident is not enough. Copying a tutorial without understanding it teaches nothing. Reading the docs once without practice does not build skill.
+
+Question 32
+Tell me about a mistake and what you did about it.
+A. You have never made a mistake that really mattered
+B. Pick a real mistake, explain how you fixed it, and say what you changed afterwards
+C. You blamed the tool or the team for the mistake
+D. You hid the mistake so it would not affect your review
+Answer: B
+Explanation:
+Pick a real mistake, explain how you fixed it, and say what you changed afterwards. Saying you have never made a mistake that mattered is not credible. Blaming the tool or the team is wrong. Hiding the mistake is also wrong.
