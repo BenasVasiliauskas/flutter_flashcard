@@ -1,6 +1,6 @@
 {
-    "name": "flutter_flashcard",
-    "short_name": "flutter_flashcard",
+    "name": "qa_viewer",
+    "short_name": "qa_viewer",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
